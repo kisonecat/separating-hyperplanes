@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Word Clusters</title>
+  <style>
+    :root{
+      --bg1:#0f1021; --bg2:#2b2d42; --accent:#7c5cff; --accent-2:#33e1ed; --ok:#24c08b; --bad:#ff5c7a;
+      --glass: rgba(255,255,255,0.08);
+      --border: rgba(255,255,255,0.18);
+      --text: #f4f6fb; --muted: #c9cce2;
+    }
+    *{ box-sizing: border-box; }
+    html,body{ height:100%; }
+    body{ margin:0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji"; color:var(--text);
+      background: radial-gradient(1200px 1200px at 10% 0%, #18214a, transparent 50%), radial-gradient(1000px 800px at 90% 10%, #221a42, transparent 40%), linear-gradient(135deg, var(--bg1), var(--bg2)); background-attachment: fixed; overflow-x:hidden; }
+
+    .shell{ max-width: 1100px; margin: 0 auto; padding: clamp(16px, 3vw, 28px); }
+
+    .app-header{ display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin: 4px 0 14px; }
+    .title{ display:flex; align-items:center; gap:10px; font-weight:800; letter-spacing:.2px; font-size: clamp(20px, 2.2vw, 28px); }
+    .badge{ font-size:12px; padding:4px 8px; border-radius:999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); color:#0a0b14; font-weight:700; }
+
+    .toolbar{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .btn{ border:1px solid var(--border); background:var(--glass); color:var(--text); padding:10px 14px; border-radius:12px; cursor:pointer; font-weight:700; letter-spacing:.2px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); transition: transform .08s ease, background .2s ease, border-color .2s ease; }
+    .btn:hover{ transform: translateY(-1px); background: rgba(255,255,255,.12); }
+
+    .scorebar{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .pill{ padding:8px 12px; border-radius:999px; background:var(--glass); border:1px solid var(--border); font-weight:700; color:var(--muted); }
+    .progress-wrap{ flex:1 1 220px; height:10px; background: rgba(255,255,255,.08); border-radius:12px; overflow:hidden; border:1px solid var(--border); }
+    .progress{ height:100%; width:0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s ease; }
+
+    .board{ display:grid; grid-template-columns: 1fr; gap:16px; margin-top: 12px; }
+    @media (min-width: 820px){ .board{ grid-template-columns: 1fr 1fr; } }
+
+    .panel{ min-height: 260px; background: rgba(12,13,24,.55); border:1px solid var(--border); border-radius:18px; position:relative; overflow:clip; box-shadow: 0 10px 30px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.06); }
+    .panel::before{ content:""; position:absolute; inset:0; pointer-events:none; background: radial-gradient(600px 300px at -10% -20%, rgba(124,92,255,.20), transparent 40%), radial-gradient(300px 200px at 110% -10%, rgba(51,225,237,.16), transparent 50%); mix-blend-mode: screen; opacity:.7; }
+    .panel-header{ display:flex; align-items:center; gap:8px; padding:14px 16px; border-bottom:1px solid var(--border); backdrop-filter: blur(4px); position:sticky; top:0; z-index:2; }
+    .panel h2{ margin:0; font-size:16px; letter-spacing:.35px; text-transform:uppercase; color:var(--muted); }
+
+    .dropzone{ padding:16px; display:flex; flex-wrap:wrap; gap:10px; align-content:flex-start; min-height: 220px; }
+
+    .chip{ user-select:none; touch-action:none; cursor:grab; background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.06)); border:1px solid var(--border); color:var(--text); padding:10px 12px; border-radius:999px; font-weight:700; position:relative; box-shadow: 0 6px 16px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.08); transition: transform .12s ease, box-shadow .12s ease, background .2s ease; }
+    .chip.dragging{ cursor:grabbing; box-shadow: 0 14px 26px rgba(0,0,0,.35); transform: scale(1.06); }
+    .chip .meta{ font-size:12px; color:#bfc4e2; margin-left:8px; font-weight:600; opacity:.8; }
+
+    .stage{ position:relative; margin-top: 18px; }
+    .prompt-card{ margin: 0 auto; max-width: 720px; padding: 18px 18px; border-radius: 18px; text-align:center; background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.06)); border:1px solid var(--border); backdrop-filter: blur(8px); box-shadow: 0 12px 26px rgba(0,0,0,.30); }
+    .actions{ display:flex; justify-content:center; gap:10px; min-height:56px; }
+    #chip-slot{ display:flex; justify-content:center; align-items:center; min-height:56px; }
+
+    .feedback{ min-height: 22px; text-align:center; font-weight:800; margin-top:10px; letter-spacing:.3px; }
+    .feedback.ok{ color: var(--ok); }
+    .feedback.bad{ color: var(--bad); }
+
+    .shake{ animation: shake .32s linear; }
+    @keyframes shake{ 0%,100%{ transform: translateX(0);} 25%{ transform: translateX(-6px);} 50%{ transform: translateX(6px);} 75%{ transform: translateX(-3px);} }
+
+    .drop-glow{ outline: 2px solid rgba(124,92,255,.55); outline-offset: -4px; box-shadow: 0 0 0 6px rgba(124,92,255,.10) inset; }
+    .drop-glow.ok{ outline: 2px solid rgba(36,192,139,.6); box-shadow: 0 0 0 6px rgba(36,192,139,.14) inset; }
+    .drop-glow.bad{ outline: 2px solid rgba(255,92,122,.6); box-shadow: 0 0 0 6px rgba(255,255,122,.14) inset; }
+
+    .footer{ margin: 24px auto 8px; text-align:center; color:#9aa0c6; font-weight:600; font-size:12px; opacity:.9; }
+
+    .particle{ position:fixed; width:8px; height:8px; border-radius:2px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); pointer-events:none; opacity:1; transform: translate(0,0) scale(1); transition: transform .6s cubic-bezier(.22,.8,.36,1), opacity .6s ease; }
+    .good-flash{ box-shadow: 0 0 0 3px rgba(36,192,139,.35), 0 12px 26px rgba(0,0,0,.30) !important; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="app-header">
+      <div class="title">
+        <span>Word Clusters</span>
+      </div>
+      <div class="toolbar">
+        <button id="restart" class="btn">↻ New Game</button>
+      </div>
+    </header>
+
+    <section class="scorebar">
+      <div id="score" class="pill">Score: 0</div>
+      <div id="streak" class="pill">Streak: 0</div>
+      <div class="progress-wrap"><div id="progress" class="progress"></div></div>
+    </section>
+
+    <section class="board" aria-label="Buckets">
+      <div class="panel" id="left-panel">
+        <div class="panel-header"><h2>◀︎ Left category</h2></div>
+        <div class="dropzone" id="left-list" aria-label="Left category"></div>
+      </div>
+      <div class="panel" id="right-panel">
+        <div class="panel-header"><h2>Right category ▶︎</h2></div>
+        <div class="dropzone" id="right-list" aria-label="Right category"></div>
+      </div>
+    </section>
+
+    <section class="stage">
+      <div class="prompt-card" id="prompt-card">
+        <div class="actions" id="chip-slot" aria-label="Drag the word"></div>
+        <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <div class="footer">Tip: Drag the chip left or right, or use ◀︎/▶︎ arrow keys. Tap to pick on mobile.</div>
+  </div>
+
+  <script>
+  (async function(){
+    // ===== Load data =====
+    const meta  = await fetch('meta.json').then(r=>r.json());
+    const N     = meta.num_words, D = meta.dim;
+    const words = await fetch('words.json').then(r=>r.json());
+    const buf   = await fetch('embeddings.bin').then(r=>r.arrayBuffer());
+    const flat  = new Float32Array(buf);
+
+    const embs = Array.from({length: N}, (_, i) => flat.subarray(i*D, (i+1)*D));
+    let sims = new Float64Array(N);
+
+    // ===== UI refs =====
+    const leftList   = document.getElementById('left-list');
+    const rightList  = document.getElementById('right-list');
+    const feedbackEl = document.getElementById('feedback');
+    const scoreEl    = document.getElementById('score');
+    const streakEl   = document.getElementById('streak');
+    const restartBtn = document.getElementById('restart');
+    const leftPanel  = document.getElementById('left-panel');
+    const rightPanel = document.getElementById('right-panel');
+    const progressEl = document.getElementById('progress');
+    const promptCard = document.getElementById('prompt-card');
+
+    // ===== Math helpers =====
+    const dot = (a,b)=>{ let s=0; for(let i=0;i<a.length;i++) s+=a[i]*b[i]; return s; };
+    const norm = a => Math.sqrt(dot(a,a));
+
+    function randomGaussianVector(){
+      const v = new Float32Array(D);
+      for(let i=0;i<D;i+=2){
+        const u1=Math.random(), u2=Math.random();
+        const r=Math.sqrt(-2*Math.log(u1)); const th=2*Math.PI*u2;
+        v[i]=r*Math.cos(th); if(i+1<D) v[i+1]=r*Math.sin(th);
+      }
+      const m = norm(v); for(let i=0;i<D;i++) v[i]/=m; return v;
+    }
+
+    // ===== Game state =====
+    let sortedIdxs = [];
+    let simPtr=0, disPtr=N-1;
+    let score=0, streak=0;
+    let round=0, totalRounds=24;
+    let currentIdx = null; // index of current word
+    let currentSide = null; // 'right' or 'left'
+    let dragStart=null;
+
+    function updateScore(){
+      scoreEl.textContent = 'Score: ' + score;
+      streakEl.textContent = 'Streak: ' + streak;
+      const pct = Math.min(100, Math.round(100*round/totalRounds));
+      progressEl.style.width = pct + '%';
+    }
+
+    function chipFor(idx, showSim){
+      const chip = document.createElement('div');
+      chip.className='chip';
+      chip.setAttribute('role','button');
+      chip.setAttribute('aria-grabbed','false');
+      chip.textContent = words[idx];
+      if(showSim){
+        const small=document.createElement('span');
+        small.className='meta';
+        small.textContent = '(' + sims[idx].toFixed(4) + ')';
+        chip.appendChild(small);
+      }
+      return chip;
+    }
+
+    function appendWord(listEl, idx){ listEl.appendChild( chipFor(idx, true) ); }
+
+    function setFeedback(msg, ok){
+      feedbackEl.textContent = msg;
+      feedbackEl.className = 'feedback ' + (ok===true? 'ok': ok===false? 'bad': '');
+      if(window.navigator && navigator.vibrate){ try{ navigator.vibrate(ok? [15,40,10] : [8,8,8,8]); }catch(_){} }
+    }
+
+    function prepareRound(){
+      const slot = document.getElementById('chip-slot');
+      if(round>=totalRounds || simPtr>disPtr){
+        slot.innerHTML = '<div class="chip" style="cursor:default;">Game over — Final score: ' + score + '/' + round + '</div>';
+        setFeedback('', null);
+        return;
+      }
+      // choose side for the next item
+      let side = Math.random()<0.5 ? 'right':'left';
+      if(simPtr>disPtr) side = 'left'; // safety
+      const idx = (side==='right') ? sortedIdxs[simPtr] : sortedIdxs[disPtr];
+
+      currentIdx = idx; currentSide = side;
+      setFeedback('', null);
+      mountDraggableChip(words[idx]);
+    }
+
+    // ===== Drag mechanics =====
+    function mountDraggableChip(label){
+      const slot = document.getElementById('chip-slot');
+      slot.innerHTML='';
+      const chip = document.createElement('div');
+      chip.className='chip';
+      chip.textContent = label;
+      chip.style.touchAction='none';
+      chip.addEventListener('pointerdown', onPointerDown);
+      slot.appendChild(chip);
+    }
+
+    function onPointerDown(e){
+      const el = e.currentTarget; el.setPointerCapture(e.pointerId);
+      el.classList.add('dragging'); dragStart = {x:e.clientX, y:e.clientY};
+      let x=0,y=0;
+      const move = (ev)=>{ x = ev.clientX - dragStart.x; y = ev.clientY - dragStart.y; el.style.transform = `translate(${x}px,${y}px) scale(1.06)`; highlightTargets(ev); };
+      const up = (ev)=>{
+        try{ el.releasePointerCapture(ev.pointerId); }catch(_){ }
+        el.classList.remove('dragging');
+        el.style.transform='';
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        resolveDrop(ev.clientX, ev.clientY);
+      };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+    }
+
+    function rect(el){ return el.getBoundingClientRect(); }
+    function pointInRect(px,py, r){ return (px>=r.left && px<=r.right && py>=r.top && py<=r.bottom); }
+
+    function highlightTargets(ev){
+      const L = rect(leftList), R = rect(rightList); const px=ev.clientX, py=ev.clientY;
+      leftPanel.classList.toggle('active', pointInRect(px,py,L));
+      rightPanel.classList.toggle('active', pointInRect(px,py,R));
+    }
+
+    function resolveDrop(px, py){
+      const rRect = rect(rightList);
+      const lRect = rect(leftList);
+      const inRight = pointInRect(px, py, rRect);
+      const inLeft  = pointInRect(px, py, lRect);
+
+      let guess = null;
+      if (inRight) {
+        guess = 'right';
+        rightPanel.classList.add('drop-glow');
+        setTimeout(()=> rightPanel.classList.remove('drop-glow'), 260);
+      } else if (inLeft) {
+        guess = 'left';
+        leftPanel.classList.add('drop-glow');
+        setTimeout(()=> leftPanel.classList.remove('drop-glow'), 260);
+      } else {
+        const dx = px - (dragStart ? dragStart.x : px);
+        if (Math.abs(dx) > 60) guess = (dx > 0) ? 'right' : 'left';
+      }
+
+      if (!guess) {
+        promptCard.classList.add('shake');
+        setTimeout(()=> promptCard.classList.remove('shake'), 320);
+        return;
+      }
+
+      handleGuess(guess, px, py);
+    }
+
+    document.addEventListener('keydown', function(e){
+      if(e.key==='ArrowLeft') handleGuess('left');
+      else if(e.key==='ArrowRight') handleGuess('right');
+      else if((e.key||'').toLowerCase()==='r') startGame();
+    });
+
+    // guess: 'left' | 'right'
+    // dropX, dropY: optional screen coords for fireworks
+    function handleGuess(guess, dropX, dropY){
+      if (currentIdx == null) return;
+
+      const correct = currentSide; // 'right' or 'left'
+      const correctList = (correct === 'right') ? rightList : leftList;
+      const slot = document.getElementById('chip-slot');
+      const label = words[currentIdx];
+      const isOk = (guess === correct);
+
+      // Remove the draggable chip from the stage immediately
+      slot.innerHTML = '';
+
+      if (isOk) {
+        if (typeof dropX === 'number' && typeof dropY === 'number') {
+          goodBurstXY(dropX, dropY);
+        }
+        score++; streak++; setFeedback('✅ Correct!', true);
+        promptCard.classList.add('good-flash');
+        setTimeout(()=> promptCard.classList.remove('good-flash'), 380);
+
+        appendWord(correctList, currentIdx);
+        if (correct === 'right') {
+          simPtr++;
+          rightPanel.classList.add('ok','drop-glow');
+          setTimeout(()=> rightPanel.classList.remove('ok','drop-glow'), 380);
+        } else {
+          disPtr--;
+          leftPanel.classList.add('ok','drop-glow');
+          setTimeout(()=> leftPanel.classList.remove('ok','drop-glow'), 380);
+        }
+
+        round++; currentIdx = null; currentSide = null; updateScore();
+        setTimeout(prepareRound, 650);
+        return;
+      }
+
+      // Incorrect: animate chip flying to the correct side and then reveal
+      const target = rect(correctList);
+      const chipEl = document.createElement('div');
+      chipEl.className = 'chip';
+      chipEl.textContent = label;
+      const slotRect = rect(promptCard);
+      chipEl.style.position='fixed';
+      chipEl.style.left = (slotRect.left + slotRect.width/2 - 24) + 'px';
+      chipEl.style.top  = (slotRect.top + 56/2 - 16) + 'px';
+      chipEl.style.zIndex='9999';
+      chipEl.style.transition='transform .45s cubic-bezier(.22,.8,.36,1)';
+      document.body.appendChild(chipEl);
+
+      const tx = (target.left + target.width/2) - (slotRect.left + slotRect.width/2);
+      const ty = (target.top + target.height/2)  - (slotRect.top + 56/2);
+      requestAnimationFrame(()=>{ chipEl.style.transform = `translate(${tx}px,${ty}px)`; });
+      setTimeout(()=> chipEl.remove(), 520);
+
+      streak = 0; setFeedback('❌ Nope — moving it to the correct side…', false);
+      promptCard.classList.add('shake');
+      setTimeout(()=> promptCard.classList.remove('shake'), 360);
+
+      setTimeout(()=>{
+        appendWord(correctList, currentIdx);
+        if (correct === 'right') {
+          simPtr++;
+          rightPanel.classList.add('bad','drop-glow');
+          setTimeout(()=> rightPanel.classList.remove('bad','drop-glow'), 380);
+        } else {
+          disPtr--;
+          leftPanel.classList.add('bad','drop-glow');
+          setTimeout(()=> leftPanel.classList.remove('bad','drop-glow'), 380);
+        }
+        round++; currentIdx = null; currentSide = null; updateScore();
+        prepareRound();
+      }, 520);
+    }
+
+    function seedColumns(){
+      leftList.innerHTML=''; rightList.innerHTML='';
+      // Seed a few from both ends
+      const seedCount = Math.min(3, Math.max(1, Math.floor(N/2) - 1));
+      for(let i=0;i<seedCount;i++){
+        appendWord(rightList, sortedIdxs[i]);
+        appendWord(leftList,  sortedIdxs[N-1-i]);
+      }
+      simPtr = seedCount;
+      disPtr = N - 1 - seedCount;
+      if (disPtr < simPtr) disPtr = simPtr;
+    }
+
+    function startGame(){
+      const v = randomGaussianVector();
+      for(let i=0;i<N;i++){
+        const denom = Math.max(1e-9, norm(embs[i]));
+        sims[i] = dot(embs[i], v) / denom;
+      }
+      sortedIdxs = Array.from({length:N}, (_,i)=> i).sort((a,b)=> sims[b]-sims[a]);
+
+      score=0; streak=0; round=0; totalRounds = Math.min(28, Math.max(16, Math.floor(N*0.15)));
+      updateScore();
+
+      seedColumns();
+      // Next tick to ensure DOM is laid out before measuring rects in first drag
+      setTimeout(prepareRound, 0);
+    }
+
+    restartBtn.addEventListener('click', startGame);
+
+    // small confetti burst for positive feedback
+    function goodBurst(anchor){
+      const r = anchor.getBoundingClientRect();
+      goodBurstXY(r.left + r.width/2, r.top + r.height/2);
+    }
+
+    function goodBurstXY(cx, cy){
+      const count = 16;
+      for(let i=0;i<count;i++){
+        const p = document.createElement('div'); p.className='particle';
+        const ang = (Math.PI*2*i)/count + (Math.random()*0.6-0.3);
+        const dist = 40 + Math.random()*40;
+        p.style.left = cx+'px'; p.style.top = cy+'px';
+        document.body.appendChild(p);
+        requestAnimationFrame(()=>{
+          p.style.transform = `translate(${Math.cos(ang)*dist}px, ${Math.sin(ang)*dist}px) scale(${1+Math.random()*0.6})`;
+          p.style.opacity = 0;
+        });
+        setTimeout(()=> p.remove(), 720);
+      }
+    }
+
+    // boot
+    startGame();
+  })();
+  </script>
+</body>
+</html>
+
