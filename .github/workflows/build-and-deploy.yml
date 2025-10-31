@@ -1,0 +1,83 @@
+name: Build embeddings and deploy to Pages
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+# Permissions needed for GitHub Pages deployments
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+env:
+  # Speed up / quiet down HF downloads
+  HF_HOME: ${{ github.workspace }}/.cache/huggingface
+  HF_HUB_DISABLE_SYMLINKS_WARNING: "1"
+  TRANSFORMERS_NO_ADVISORY_WARNINGS: "1"
+  PYTHONWARNINGS: "ignore"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Cache Hugging Face model hub
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/huggingface
+          key: hf-${{ runner.os }}-${{ hashFiles('fetch.py') }}
+
+      - name: Install Python dependencies (CPU)
+        run: |
+          python -m pip install --upgrade pip
+          # Install PyTorch CPU wheels first (faster, smaller)
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision --extra-index-url https://pypi.org/simple
+          # Core libs used by your scripts
+          pip install numpy wordfreq better-profanity transformers
+
+      - name: Run fetch.py (downloads BERT & builds NPZ)
+        run: |
+          python fetch.py
+
+      - name: Convert to JSON/bin payloads
+        run: |
+          python to-json.py
+
+      - name: Assemble static site
+        run: |
+          mkdir -p dist
+          cp index.html dist/
+          cp words.json embeddings.bin meta.json dist/
+
+      - name: Upload site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
